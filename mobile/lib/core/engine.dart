@@ -436,9 +436,9 @@ class AppState extends ChangeNotifier {
   /// A link (https://...) or the servers themselves (vless:// lines). Returns an error text or null.
   Future<String?> setSubscription(String input) async {
     final text = input.trim();
-    if (text.toLowerCase().contains('vless://')) {
+    if (RegExp(r'(vless|hysteria2|hy2)://', caseSensitive: false).hasMatch(text)) {
       final list = Subscription.decode(text);
-      if (list == null || Subscription.parseAll(list).isEmpty) return 'Не нашёл ни одного сервера vless:// во вставленном тексте.';
+      if (list == null || Subscription.parseAll(list).isEmpty) return 'Не нашёл ни одного сервера (vless:// или hysteria2://) во вставленном тексте.';
       _writeSubscription(list);
       settings
         ..subscriptionUrl = ''

@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// One server from the subscription (a vless:// link). Port of Core/Subscription.cs of the Windows app.
+/// One server from the subscription: a vless:// or hysteria2:// (hy2://) link. Port of Core/Subscription.cs of the
+/// Windows app.
 class Node {
   Node({
     required this.index,
@@ -11,12 +12,20 @@ class Node {
     required this.port,
     required this.query,
     this.group = 0,
+    this.protocol = 'vless',
   });
+
+  /// 'vless' or 'hysteria2'. Hysteria2 runs over UDP (QUIC): it still passes where TCP to the server is cut.
+  final String protocol;
+
+  bool get isHysteria2 => protocol == 'hysteria2';
 
   /// 0 = the main subscription, 1.. = backup subscription number (its servers are used when none of the main ones works).
   final int group;
   final int index;
   final String name;
+
+  /// VLESS: the user id. Hysteria2: the password (auth).
   final String id;
   final String address;
   final int port;
@@ -27,14 +36,16 @@ class Node {
   String q(String key) => query[key.toLowerCase()] ?? '';
 
   String get network {
+    if (isHysteria2) return 'quic';
     final t = q('type');
     return t.isEmpty ? 'tcp' : t.toLowerCase();
   }
 
-  String get security => q('security').toLowerCase();
+  String get security => isHysteria2 ? 'tls' : q('security').toLowerCase();
 
   /// Short transport description, e.g. "tcp+reality".
   String get kind {
+    if (isHysteria2) return 'hysteria2';
     var k = network;
     if (security.isNotEmpty) k += '+$security';
     if (q('encryption').isNotEmpty && q('encryption') != 'none') k += '+mlkem';
@@ -47,6 +58,7 @@ class Node {
 
   /// Why sing-box itself cannot use this node (null when it can).
   String? get singboxReason {
+    if (isHysteria2) return null;
     const transports = {'tcp', 'raw', 'ws', 'grpc', 'httpupgrade', 'http', 'h2'};
     if (!transports.contains(network)) return 'тип соединения $network';
     if (q('encryption').isNotEmpty && q('encryption') != 'none') return 'шифрование VLESS (mlkem)';
@@ -56,6 +68,7 @@ class Node {
 
   /// Transports Xray understands (everything a VLESS link of 3x-ui can describe).
   bool get _xrayCan {
+    if (isHysteria2) return false; // sing-box carries Hysteria2 itself, with the link's "insecure" honoured
     const transports = {'tcp', 'raw', 'ws', 'grpc', 'httpupgrade', 'http', 'h2', 'xhttp', 'splithttp', 'kcp', 'mkcp'};
     return transports.contains(network) && (security.isEmpty || security == 'none' || security == 'tls' || security == 'reality');
   }
@@ -75,7 +88,7 @@ class Node {
 
   bool get supported => unsupportedReason == null;
 
-  static final RegExp _link = RegExp(r'^vless://([^@]+)@(\[[^\]]+\]|[^:/?#]+):(\d+)/?\??([^#]*)#?(.*)$', caseSensitive: false);
+  static final RegExp _link = RegExp(r'^(vless|hysteria2|hy2)://([^@]+)@(\[[^\]]+\]|[^:/?#]+):(\d+)/?\??([^#]*)#?(.*)$', caseSensitive: false);
 
   static String _unescape(String s) {
     try {
@@ -88,10 +101,11 @@ class Node {
   static Node? parse(String line, int index, {int group = 0}) {
     final m = _link.firstMatch(line.trim());
     if (m == null) return null;
-    final port = int.tryParse(m.group(3)!);
+    final protocol = m.group(1)!.toLowerCase() == 'vless' ? 'vless' : 'hysteria2';
+    final port = int.tryParse(m.group(4)!);
     if (port == null || port <= 0 || port > 65535) return null;
     final query = <String, String>{};
-    for (final kv in m.group(4)!.split('&')) {
+    for (final kv in m.group(5)!.split('&')) {
       if (kv.isEmpty) continue;
       final i = kv.indexOf('=');
       if (i < 0) {
@@ -100,16 +114,23 @@ class Node {
         query[kv.substring(0, i).toLowerCase()] = _unescape(kv.substring(i + 1));
       }
     }
-    var name = _unescape(m.group(5)!.replaceAll('+', '%20')).trim();
+    var name = _unescape(m.group(6)!.replaceAll('+', '%20')).trim();
     if (name.isEmpty) name = 'Сервер $index';
-    var address = m.group(2)!;
+    var address = m.group(3)!;
     if (address.startsWith('[')) address = address.substring(1, address.length - 1);
-    return Node(index: index, name: name, id: _unescape(m.group(1)!), address: address, port: port, query: query, group: group);
+    return Node(index: index, name: name, id: _unescape(m.group(2)!), address: address, port: port, query: query, group: group,
+        protocol: protocol);
   }
 }
 
 class Subscription {
-  /// Accepts a plain list of links or a base64 blob; returns only vless:// lines (null when there are none).
+  /// Links the app understands.
+  static bool isNodeLine(String l) {
+    final s = l.toLowerCase();
+    return s.startsWith('vless://') || s.startsWith('hysteria2://') || s.startsWith('hy2://');
+  }
+
+  /// Accepts a plain list of links or a base64 blob; returns only server lines (null when there are none).
   static String? decode(String body) {
     var text = body.trim();
     if (!text.contains('://')) {
@@ -127,7 +148,7 @@ class Subscription {
         .replaceAll('\r', '')
         .split('\n')
         .map((l) => l.trim())
-        .where((l) => l.toLowerCase().startsWith('vless://'))
+        .where(isNodeLine)
         .toList();
     return lines.isEmpty ? null : lines.join('\n');
   }
@@ -152,7 +173,7 @@ class Subscription {
     return res;
   }
 
-  /// Downloads the subscription; throws on network errors, returns null when the answer has no vless:// lines.
+  /// Downloads the subscription; throws on network errors, returns null when the answer has no server lines.
   static Future<String?> fetch(String url, {bool insecure = false, String version = '1.0.0'}) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)

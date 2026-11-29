@@ -212,6 +212,37 @@ void main() {
     });
   });
 
+  group('hysteria2', () {
+    const link = 'hysteria2://p%40ss@203.0.113.7:52113?alpn=h3&fp=chrome&insecure=1&security=tls&sni=example.org'
+        '&obfs=salamander&obfs-password=ob&mport=40000-40010#18%20Hy2';
+    test('link parses into a node sing-box carries itself', () {
+      Node.xrayAvailable = true;
+      final n = Node.parse(link, 1)!;
+      expect(n.isHysteria2, isTrue);
+      expect(n.name, '18 Hy2');
+      expect(n.id, 'p@ss');
+      expect(n.kind, 'hysteria2');
+      expect(n.viaXray, isFalse);
+      expect(n.supported, isTrue);
+      Node.xrayAvailable = false;
+    });
+    test('outbound', () {
+      final o = SingBoxConfig.outbound(Node.parse(link, 3)!)!;
+      expect(o['type'], 'hysteria2');
+      expect(o['server'], '203.0.113.7');
+      expect(o['server_port'], 52113);
+      expect(o['password'], 'p@ss');
+      expect(o['tls'], {'enabled': true, 'server_name': 'example.org', 'alpn': ['h3'], 'insecure': true});
+      expect(o['obfs'], {'type': 'salamander', 'password': 'ob'});
+      expect(o['server_ports'], ['40000:40010']);
+    });
+    test('subscription keeps hysteria2 and hy2 lines next to vless', () {
+      final text = Subscription.decode(['vless://u@1.2.3.4:443?security=tls#a', link, 'hy2://x@5.6.7.8:443#b', 'ss://junk'].join('\n'))!;
+      final nodes = Subscription.parseAll(text);
+      expect(nodes.map((n) => n.protocol), ['vless', 'hysteria2', 'hysteria2']);
+    });
+  });
+
   group('backup subscriptions', () {
     // a backup that mirrors the main subscription (same links, other names) plus one server of its own
     const other = 'vless://11111111-2222-3333-4444-555555555555@198.51.100.7:443?type=tcp&security=reality&flow=xtls-rprx-vision'

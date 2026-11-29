@@ -140,6 +140,7 @@ class SingBoxConfig {
       // XHTTP and friends: the bundled Xray listens for this node on its own local SOCKS port
       return {'type': 'socks', 'tag': n.tag, 'server': '127.0.0.1', 'server_port': XrayConfig.portOf(n), 'version': '5'};
     }
+    if (n.isHysteria2) return _hysteria2(n);
     final o = <String, dynamic>{
       'type': 'vless',
       'tag': n.tag,
@@ -198,6 +199,31 @@ class SingBoxConfig {
           if (n.q('host').isNotEmpty) 'host': n.q('host').split(','),
           'path': n.q('path').isEmpty ? '/' : n.q('path'),
         };
+    }
+    return o;
+  }
+
+  /// Hysteria2 (QUIC over UDP). 3x-ui links carry sni, alpn, insecure, obfs / obfs-password and sometimes a port
+  /// range in "mport".
+  static Map<String, dynamic> _hysteria2(Node n) {
+    final tls = <String, dynamic>{'enabled': true};
+    final sni = n.q('sni').isNotEmpty ? n.q('sni') : n.q('peer');
+    if (sni.isNotEmpty) tls['server_name'] = sni;
+    final alpn = n.q('alpn').split(',').map((a) => a.trim()).where((a) => a.isNotEmpty).toList();
+    tls['alpn'] = alpn.isEmpty ? ['h3'] : alpn;
+    if (n.q('insecure') == '1' || n.q('allowinsecure') == '1') tls['insecure'] = true;
+    final o = <String, dynamic>{
+      'type': 'hysteria2',
+      'tag': n.tag,
+      'server': n.address,
+      'server_port': n.port,
+      'password': n.id,
+      'tls': tls,
+    };
+    final ports = n.q('mport').replaceAll('-', ':').split(',').map((p) => p.trim()).where((p) => RegExp(r'^\d+:\d+$').hasMatch(p)).toList();
+    if (ports.isNotEmpty) o['server_ports'] = ports;
+    if (n.q('obfs') == 'salamander' && n.q('obfs-password').isNotEmpty) {
+      o['obfs'] = {'type': 'salamander', 'password': n.q('obfs-password')};
     }
     return o;
   }

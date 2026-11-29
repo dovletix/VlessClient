@@ -21,6 +21,7 @@ void main() {
       'vless://11111111-2222-3333-4444-555555555555@203.0.113.11:8443?type=xhttp&security=reality&fp=chrome&mode=stream-one'
           '&path=%2Fdl&sni=www.example.com&pbk=nVOBcUpdSp9yo6FJxnNxCwQPUlX7KfbJBFtd8Ad9VSU&sid=01#Two',
       'vless://11111111-2222-3333-4444-555555555555@cdn.example.org:443?type=ws&security=tls&host=cdn.example.org&path=%2Fws&sni=cdn.example.org#Three',
+      'hysteria2://secret@203.0.113.12:52113?alpn=h3&insecure=1&sni=example.org#Four',
     ].join('\n'));
     final dir = Directory(_out!)..createSync(recursive: true);
     final s = Settings()..apiSecret = 'secret';

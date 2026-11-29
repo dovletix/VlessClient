@@ -122,7 +122,7 @@ class _HomePageState extends State<HomePage> {
     return PanelCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const H2('Ссылка на подписку'),
-        const Hint('Вставьте ссылку, которую вам дали вместе с VPN (начинается с https://). Можно вставить и сами серверы — строки vless://.'),
+        const Hint('Вставьте ссылку, которую вам дали вместе с VPN (начинается с https://). Можно вставить и сами серверы — строки vless:// или hysteria2://.'),
         const SizedBox(height: 12),
         TextField(
           controller: _link,

@@ -278,7 +278,7 @@ class SettingsPage extends StatelessWidget {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Новая ссылка на подписку', style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
-              const Hint('Ссылка https://… или сами серверы — строки vless://, если сервер подписки недоступен.', size: 12),
+              const Hint('Ссылка https://… или сами серверы — строки vless:// или hysteria2://, если сервер подписки недоступен.', size: 12),
               const SizedBox(height: 12),
               TextField(
                 controller: c,
