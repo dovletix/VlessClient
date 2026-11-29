@@ -17,11 +17,15 @@ namespace VlessClient.Core
         public int Group;
         public int Index;
         public string Name = "";
+        /// <summary>"vless" or "hysteria2". Hysteria2 runs over UDP (QUIC) and still passes where TCP to the server is cut.</summary>
+        public string Protocol = "vless";
+        /// <summary>VLESS: the user id. Hysteria2: the password (auth).</summary>
         public string Id = "";
         public string Address = "";
         public int Port;
         public Dictionary<string, string> Query = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public string Tag => "node-" + Index.ToString("00");
+        public bool IsHysteria2 => Protocol == "hysteria2";
 
         public string Q(string key) => Query.TryGetValue(key, out var v) ? v : "";
 
@@ -29,6 +33,7 @@ namespace VlessClient.Core
         {
             get
             {
+                if (IsHysteria2) return "hysteria2";
                 var t = Q("type"); if (t.Length == 0) t = "tcp";
                 var k = t;
                 if (Q("security").Length > 0) k += "+" + Q("security");
@@ -39,29 +44,67 @@ namespace VlessClient.Core
 
         public static Node Parse(string line)
         {
-            var m = Regex.Match(line.Trim(), @"^vless://([^@]+)@(\[[^\]]+\]|[^:/?#]+):(\d+)/?\??([^#]*)#?(.*)$");
+            var m = Regex.Match(line.Trim(), @"^(vless|hysteria2|hy2)://([^@]+)@(\[[^\]]+\]|[^:/?#]+):(\d+)/?\??([^#]*)#?(.*)$", RegexOptions.IgnoreCase);
             if (!m.Success) return null;
+            if (!int.TryParse(m.Groups[4].Value, out var port) || port <= 0 || port > 65535) return null;
             var n = new Node
             {
-                Id = Uri.UnescapeDataString(m.Groups[1].Value),
-                Address = m.Groups[2].Value.Trim('[', ']'),
-                Port = int.Parse(m.Groups[3].Value),
-                Name = Uri.UnescapeDataString(m.Groups[5].Value.Replace("+", "%20")).Trim(),
+                Protocol = m.Groups[1].Value.Equals("vless", StringComparison.OrdinalIgnoreCase) ? "vless" : "hysteria2",
+                Id = Unescape(m.Groups[2].Value),
+                Address = m.Groups[3].Value.Trim('[', ']'),
+                Port = port,
+                Name = Unescape(m.Groups[6].Value.Replace("+", "%20")).Trim(),
             };
-            foreach (var kv in m.Groups[4].Value.Split('&'))
+            foreach (var kv in m.Groups[5].Value.Split('&'))
             {
                 if (kv.Length == 0) continue;
                 var i = kv.IndexOf('=');
                 if (i < 0) n.Query[kv] = "";
-                else n.Query[kv.Substring(0, i)] = Uri.UnescapeDataString(kv.Substring(i + 1));
+                else n.Query[kv.Substring(0, i)] = Unescape(kv.Substring(i + 1));
             }
             return n;
+        }
+
+        private static string Unescape(string s)
+        {
+            try { return Uri.UnescapeDataString(s); } catch { return s; }
+        }
+
+        /// <summary>Links the client understands.</summary>
+        public static bool IsNodeLine(string l)
+        {
+            l = (l ?? "").TrimStart();
+            return l.StartsWith("vless://", StringComparison.OrdinalIgnoreCase) || l.StartsWith("hysteria2://", StringComparison.OrdinalIgnoreCase)
+                || l.StartsWith("hy2://", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>The server certificate's SHA-256 from the link ("pcs" of Xray's share links, "pinSHA256" of Hysteria2's), as
+        /// lower-case hex without separators; "" when the link has none. Several pins may be separated by commas.</summary>
+        public string CertPin
+        {
+            get
+            {
+                var raw = Q("pcs").Length > 0 ? Q("pcs") : Q("pinSHA256");
+                var pins = new List<string>();
+                foreach (var part in raw.Split(','))
+                {
+                    var p = part.Trim().Replace(":", "").Replace("-", "");
+                    if (p.Length == 64 && Regex.IsMatch(p, "^[0-9a-fA-F]+$")) { pins.Add(p.ToLowerInvariant()); continue; }
+                    try
+                    {
+                        var b = Convert.FromBase64String(part.Trim());
+                        if (b.Length == 32) pins.Add(BitConverter.ToString(b).Replace("-", "").ToLowerInvariant());
+                    }
+                    catch { }
+                }
+                return string.Join(",", pins);
+            }
         }
     }
 
     public static class Subscription
     {
-        /// <summary>Downloads the main subscription; throws on network errors, returns null when the answer has no vless:// lines.</summary>
+        /// <summary>Downloads the main subscription; throws on network errors, returns null when the answer has no server lines.</summary>
         public static Task<string> FetchAsync(Settings s) => FetchAsync(s.SubscriptionUrl, s.InsecureTls);
 
         public static async Task<string> FetchAsync(string url, bool insecure)
@@ -89,7 +132,7 @@ namespace VlessClient.Core
         /// <summary>Subscription groups that have at least one node, in order (main first).</summary>
         public static List<int> Groups(List<Node> all) => all.Select(n => n.Group).Distinct().OrderBy(g => g).ToList();
 
-        /// <summary>Accepts a plain list of links or a base64 blob; returns only vless:// lines.</summary>
+        /// <summary>Accepts a plain list of links or a base64 blob; returns only server lines (vless://, hysteria2://).</summary>
         public static string Decode(string body)
         {
             body = (body ?? "").Trim();
@@ -103,7 +146,7 @@ namespace VlessClient.Core
                 }
                 catch { return null; }
             }
-            var lines = body.Replace("\r", "").Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("vless://", StringComparison.OrdinalIgnoreCase)).ToList();
+            var lines = body.Replace("\r", "").Split('\n').Select(l => l.Trim()).Where(Node.IsNodeLine).ToList();
             return lines.Count == 0 ? null : string.Join("\n", lines);
         }
 
