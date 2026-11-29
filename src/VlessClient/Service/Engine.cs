@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using VlessClient.Core;
@@ -141,10 +142,10 @@ namespace VlessClient.Service
         {
             url = (url ?? "").Trim();
             // Fallback for networks where the subscription server is unreachable: the servers themselves, pasted as vless:// lines.
-            if (url.IndexOf("vless://", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (Regex.IsMatch(url, "(vless|hysteria2|hy2)://", RegexOptions.IgnoreCase))
             {
                 var list = Subscription.Decode(url);
-                if (list == null || !list.Split('\n').Any(l => Node.Parse(l) != null)) return "Не нашёл ни одного сервера vless:// во вставленном тексте.";
+                if (list == null || !list.Split('\n').Any(l => Node.Parse(l) != null)) return "Не нашёл ни одного сервера (vless:// или hysteria2://) во вставленном тексте.";
                 File.WriteAllText(Paths.SubscriptionCache, list, Paths.Utf8);
                 lock (gate)
                 {

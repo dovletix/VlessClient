@@ -7,6 +7,7 @@ namespace VlessClient.Core
     {
         public static JObj Outbound(Node n)
         {
+            if (n.IsHysteria2) return Hysteria2(n);
             var user = new JObj().Set("id", n.Id).Set("encryption", n.Q("encryption").Length > 0 ? n.Q("encryption") : "none");
             if (n.Q("flow").Length > 0) user.Set("flow", n.Q("flow"));
 
@@ -27,7 +28,8 @@ namespace VlessClient.Core
                 var tls = new JObj().Set("serverName", n.Q("sni"));
                 if (n.Q("fp").Length > 0) tls.Set("fingerprint", n.Q("fp"));
                 if (n.Q("alpn").Length > 0) tls.Set("alpn", n.Q("alpn").Split(',').ToList());
-                if (n.Q("allowInsecure") == "1") tls.Set("allowInsecure", true);
+                // Xray 26 refuses "allowInsecure"; a self-signed server certificate needs its SHA-256 from the link
+                if (n.CertPin.Length > 0) tls.Set("pinnedPeerCertSha256", n.CertPin);
                 stream.Set("tlsSettings", tls);
             }
 
@@ -72,6 +74,25 @@ namespace VlessClient.Core
                 .Set("tag", n.Tag)
                 .Set("protocol", "vless")
                 .Set("settings", new JObj().Set("vnext", new List<object> { new JObj().Set("address", n.Address).Set("port", n.Port).Set("users", new List<object> { user }) }))
+                .Set("streamSettings", stream);
+        }
+
+        /// <summary>Hysteria2 (QUIC over UDP) through Xray's "hysteria" outbound. 3x-ui gives its Hysteria2 inbounds a
+        /// self-signed certificate and marks the link insecure; Xray 26 no longer skips verification, so such a server works
+        /// only when the link carries the certificate's SHA-256 (pcs / pinSHA256).</summary>
+        private static JObj Hysteria2(Node n)
+        {
+            var sni = n.Q("sni").Length > 0 ? n.Q("sni") : n.Q("peer");
+            var alpn = n.Q("alpn").Split(',').Select(a => a.Trim()).Where(a => a.Length > 0).ToList();
+            var tls = new JObj().Set("serverName", sni).Set("alpn", alpn.Count > 0 ? alpn : new List<string> { "h3" });
+            if (n.CertPin.Length > 0) tls.Set("pinnedPeerCertSha256", n.CertPin);
+            var stream = new JObj().Set("network", "hysteria").Set("security", "tls")
+                .Set("hysteriaSettings", new JObj().Set("version", 2).Set("auth", n.Id))
+                .Set("tlsSettings", tls);
+            return new JObj()
+                .Set("tag", n.Tag)
+                .Set("protocol", "hysteria")
+                .Set("settings", new JObj().Set("version", 2).Set("address", n.Address).Set("port", n.Port))
                 .Set("streamSettings", stream);
         }
 

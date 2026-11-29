@@ -31,6 +31,8 @@ Windows VPN client for VLESS subscriptions, aimed at non-technical users (one bi
 
 ## Behaviour that matters
 
+- Node links: `vless://` and, since 2.5.0, `hysteria2://` / `hy2://` (`Node.Protocol`), carried by Xray's `hysteria` outbound (`XrayConfig.Hysteria2`). Xray 26 removed `allowInsecure`: a self-signed server certificate works only with its SHA-256 from the link (`Node.CertPin`: `pcs` or `pinSHA256`, hex or base64) as `pinnedPeerCertSha256`. Never write `allowInsecure` again, it makes Xray reject the whole config.
+
 - Data: `C:\ProgramData\VlessClient` (settings.json, runtime\ configs and rule-sets, logs\). The service resets its ACL to SYSTEM + Administrators full, Users read: the service runs downloaded MSIs and generated configs as SYSTEM.
 - The client never touches the Windows proxy settings. The window switches off a Windows proxy that points to a dead 127.0.0.1 port (`Ui/ProxyFix.cs`) — the classic leftover of Happ and similar apps.
 - Cores run in a job object with KILL_ON_JOB_CLOSE: when the service dies, xray / sing-box die too and the Wintun adapter with its routes disappears. Verified by killing the engine process.

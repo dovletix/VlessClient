@@ -331,7 +331,7 @@ namespace VlessClient.Ui
             {
                 var t = Clipboard.ContainsText() ? Clipboard.GetText().Trim() : "";
                 if ((t.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !t.Contains(" ") && t.Length < 500) ||
-                    (t.StartsWith("vless://", StringComparison.OrdinalIgnoreCase) && t.Length < 200000)) SetupUrl.Text = t;
+                    (Node.IsNodeLine(t) && t.Length < 200000)) SetupUrl.Text = t;
             }
             catch { }
         }
