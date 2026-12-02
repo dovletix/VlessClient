@@ -52,6 +52,7 @@ namespace VlessClient.Service
             try { job = new JobObject(); Prober.Job = job; } catch (Exception e) { Log.Write("job object: " + e.Message); }
             Log.Write($"engine: started, version {Updater.CurrentVersion}, elevated={IsElevated}, enabled={settings.Enabled}");
             if (IsElevated) OldComponents.RemoveInBackground();
+            if (IsElevated) WinHttpProxyFix.RunInBackground();
             if (!settings.HasSubscription) SetState(State.NoSubscription, "Нужна ссылка на подписку");
             else if (settings.Enabled) BeginConnect();
             timer = new Timer(_ => Tick(), null, 2000, 2000);
@@ -360,6 +361,7 @@ namespace VlessClient.Service
             try
             {
                 if (ct.IsCancellationRequested) return;
+                if (IsElevated) WinHttpProxyFix.RunInBackground();   // before StopCores: a proxy on our own port still looks alive
                 StopCores();
                 var s = SettingsCopy();
                 if (!s.HasSubscription) { SetState(State.NoSubscription, "Нужна ссылка на подписку"); return; }
