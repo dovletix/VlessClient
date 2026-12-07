@@ -121,6 +121,14 @@ void main() {
       await tester.pumpWidget(VlessClientApp(app: app));
       await tester.pump(const Duration(milliseconds: 300));
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$platform-1-home.png'));
+      // the server switch off: the list of servers appears on the home screen
+      await app.change((s) => s.node = '2');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.text('Автовыбор сервера'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$platform-1b-home-manual.png'));
+      await app.change((s) => s.node = 'auto');
+      await tester.pump(const Duration(milliseconds: 300));
 
       Future<void> tab(String label, String name) async {
         await tester.tap(find.text(label).last);
