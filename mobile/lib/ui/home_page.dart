@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/engine.dart';
+import '../core/node.dart';
 import '../core/traffic.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -111,6 +112,7 @@ class _HomePageState extends State<HomePage> {
               ]),
             ],
             const SizedBox(height: 22),
+            if (app.settings.hasSubscription && app.nodes.isNotEmpty) _serverCard(p, app),
             if (!app.settings.hasSubscription) _subscriptionCard(p) else _factsCard(p, app),
           ],
         );
@@ -146,6 +148,66 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Automatic choice by default. Switched off, it stays off (the choice is saved) and the list of servers appears.
+  Widget _serverCard(Palette p, AppState app) {
+    final pinned = app.settings.findPinned(app.nodes);
+    final auto = pinned == null;
+    final usable = app.nodes.where((n) => n.supported).toList();
+    Node? pickForManual() {
+      final cur = app.running ? app.currentNode : null;
+      if (cur != null && cur.supported) return cur;
+      final last = usable.where((n) => n.name == app.settings.lastGoodNode);
+      if (last.isNotEmpty) return last.first;
+      final main = usable.where((n) => n.group == 0);
+      return main.isNotEmpty ? main.first : (usable.isNotEmpty ? usable.first : null);
+    }
+
+    return PanelCard(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: auto,
+          onChanged: usable.isEmpty
+              ? null
+              : (v) {
+                  if (v) {
+                    app.selectNode('auto');
+                  } else {
+                    final n = pickForManual();
+                    if (n != null) app.selectNode('${n.index}');
+                  }
+                },
+          title: Text('Автовыбор сервера', style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
+          subtitle: Hint(auto ? 'Самый быстрый рабочий сервер; при сбое — следующий.' : 'Сервер выбран вручную.', size: 12),
+        ),
+        if (!auto)
+          DropdownButton<int>(
+            value: pinned.index,
+            isExpanded: true,
+            borderRadius: BorderRadius.circular(12),
+            dropdownColor: p.panel,
+            onChanged: (v) {
+              if (v != null && v != pinned.index) app.selectNode('$v');
+            },
+            items: [
+              for (final n in app.nodes)
+                DropdownMenuItem<int>(
+                  value: n.index,
+                  enabled: n.supported,
+                  child: Text(
+                    '${n.index}. ${n.name}${n.group > 0 ? ' (запасная ${n.group})' : ''}'
+                    '${app.delays.containsKey(n.tag) ? (app.delays[n.tag] == null ? ' · не работает' : ' · ${app.delays[n.tag]} мс') : ''}',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: n.supported ? p.text : p.muted, fontSize: 14),
+                  ),
+                ),
+            ],
+          ),
+      ]),
+    );
+  }
+
   Widget _factsCard(Palette p, AppState app) {
     final s = app.settings;
     Widget fact(IconData icon, String text, {VoidCallback? onTap}) => InkWell(
@@ -167,8 +229,6 @@ class _HomePageState extends State<HomePage> {
         fact(Icons.flag_outlined,
             s.ruDirect && app.geoAvailable ? 'Российские сайты — напрямую, заблокированные в России — через VPN' : 'Правило для российских сайтов выключено',
             onTap: () => widget.onOpen(2)),
-        fact(Icons.dns_outlined, s.node == 'auto' ? 'Сервер выбирается автоматически' : 'Выбран сервер: ${s.findPinned(app.nodes)?.name ?? s.node}',
-            onTap: () => widget.onOpen(3)),
         if (app.isAndroid)
           fact(Icons.apps, s.apps.isEmpty ? 'Все приложения идут по общим правилам' : 'Правил для приложений: ${s.apps.length}', onTap: () => widget.onOpen(1)),
       ]),
