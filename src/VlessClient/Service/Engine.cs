@@ -83,6 +83,9 @@ namespace VlessClient.Service
                     .Set("has_subscription", settings.HasSubscription)
                     .Set("node", mainNode?.Name ?? "")
                     .Set("spare", spareNode?.Name ?? "")
+                    .Set("node_index", mainNode?.Index ?? 0)
+                    // the server chosen by hand (0 = automatic choice): the home page's switch and list show it
+                    .Set("pinned", Subscription.FindPinned(settings, nodes)?.Index ?? 0)
                     .Set("tun", tunActive)
                     .Set("since", state == State.On ? since.ToString("s") : "")
                     .Set("warnings", warnings.ToList())

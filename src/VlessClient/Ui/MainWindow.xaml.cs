@@ -237,6 +237,8 @@ namespace VlessClient.Ui
             StateText.Text = "Служба VlessClient не запущена";
             StateHint.Text = "Нажмите на кнопку, чтобы запустить её (Windows попросит разрешение). Если не поможет — переустановите VlessClient.";
             WarningBox.Visibility = Visibility.Collapsed;
+            NodePanel.Visibility = Visibility.Collapsed;
+            lastNodesKey = "";
             StatusChanged?.Invoke("off", false, "служба не запущена");
         }
 
@@ -444,30 +446,58 @@ namespace VlessClient.Ui
         {
             if (status == null) return;
             var nodes = status.Objects("nodes");
-            var sel = settings?.Str("node", "auto") ?? NodeBox.SelectedValue as string ?? "auto";
-            var key = string.Join("|", nodes.Select(n => n.Str("name"))) + "#" + sel;
+            var pinned = status.Int("pinned"); // 0: automatic choice
+            NodePanel.Visibility = nodes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var key = string.Join("|", nodes.Select(n => n.Int("index") + n.Str("name"))) + "#" + pinned;
             if (key == lastNodesKey) return;
             lastNodesKey = key;
             suppress = true;
             try
             {
-                var items = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("auto", "Автоматически (рекомендуется)") };
-                items.AddRange(nodes.Select(n => new KeyValuePair<string, string>(n.Int("index").ToString(),
-                    n.Int("index") + ". " + n.Str("name") + (n.Int("group") > 0 ? "  (запасная подписка " + n.Int("group") + ")" : ""))));
+                AutoNodeBox.IsChecked = pinned == 0;
+                NodeBox.Visibility = pinned == 0 ? Visibility.Collapsed : Visibility.Visible;
+                var items = nodes.Select(n => new KeyValuePair<string, string>(n.Int("index").ToString(),
+                    n.Int("index") + ". " + n.Str("name") + (n.Int("group") > 0 ? "  (запасная подписка " + n.Int("group") + ")" : ""))).ToList();
                 NodeBox.ItemsSource = items;
                 NodeBox.DisplayMemberPath = "Value";
                 NodeBox.SelectedValuePath = "Key";
-                NodeBox.SelectedValue = items.Any(i => i.Key == sel) ? sel : "auto";
+                NodeBox.SelectedValue = pinned > 0 ? pinned.ToString() : null;
             }
             finally { suppress = false; }
+        }
+
+        /// <summary>Switched off: the server in use now (or the first one) becomes the chosen one, and the list appears.</summary>
+        private async void AutoNodeClick(object sender, RoutedEventArgs e)
+        {
+            if (suppress || status == null) return;
+            string v = "auto";
+            if (AutoNodeBox.IsChecked != true)
+            {
+                var cur = status.Int("node_index");
+                var first = status.Objects("nodes").FirstOrDefault()?.Int("index") ?? 0;
+                v = (cur > 0 ? cur : first).ToString();
+            }
+            NodeBox.Visibility = v == "auto" ? Visibility.Collapsed : Visibility.Visible;
+            await SetNode(v);
         }
 
         private async void NodeChanged(object sender, SelectionChangedEventArgs e)
         {
             if (suppress || !(NodeBox.SelectedValue is string v)) return;
-            await Send(new JObj().Set("cmd", "set_node").Set("node", v));
-            if (settings != null) settings["node"] = v;
-            lastNodesKey = "";
+            await SetNode(v);
+        }
+
+        private async Task SetNode(string v)
+        {
+            AutoNodeBox.IsEnabled = NodeBox.IsEnabled = false;
+            try
+            {
+                await Send(new JObj().Set("cmd", "set_node").Set("node", v));
+                if (settings != null) settings["node"] = v;
+                lastNodesKey = "";
+                await PollStatus();
+            }
+            finally { AutoNodeBox.IsEnabled = NodeBox.IsEnabled = true; }
         }
 
         private async void RefreshSubClick(object sender, RoutedEventArgs e)

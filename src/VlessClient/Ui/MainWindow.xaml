@@ -281,6 +281,34 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- the same switch with its own label (Content) -->
+    <Style x:Key="Toggle" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Grid Width="40" Height="22" VerticalAlignment="Center">
+                <Border x:Name="track" CornerRadius="11" Background="{DynamicResource Track}" />
+                <Ellipse x:Name="thumb" Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="2,0,0,0" />
+              </Grid>
+              <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center" TextElement.FontWeight="SemiBold" />
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="track" Property="Background" Value="{DynamicResource Accent}" />
+                <Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right" />
+                <Setter TargetName="thumb" Property="Margin" Value="0,0,2,0" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="track" Property="Opacity" Value="0.85" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="RadioButton">
       <Setter Property="Foreground" Value="{DynamicResource Text}" />
       <Setter Property="Margin" Value="0,4" />
@@ -487,6 +515,12 @@
         </Button>
         <TextBlock x:Name="StateText" Text="Загрузка…" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,22,0,6" TextAlignment="Center" TextWrapping="Wrap" />
         <TextBlock x:Name="StateHint" Text="" FontSize="15" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="420" />
+        <!-- server choice: automatic by default; switched off, it stays off and the list appears -->
+        <StackPanel x:Name="NodePanel" Width="380" Margin="0,20,0,0" Visibility="Collapsed">
+          <CheckBox x:Name="AutoNodeBox" Style="{StaticResource Toggle}" Content="Автовыбор сервера" FontSize="15" HorizontalAlignment="Center"
+                    Click="AutoNodeClick" AutomationProperties.Name="Автовыбор сервера" />
+          <ComboBox x:Name="NodeBox" Margin="0,12,0,0" SelectionChanged="NodeChanged" Visibility="Collapsed" AutomationProperties.Name="Сервер" />
+        </StackPanel>
         <Border x:Name="WarningBox" Background="{DynamicResource WarnSoft}" CornerRadius="10" Padding="14,10" Margin="0,18,0,0" MaxWidth="440" Visibility="Collapsed">
           <TextBlock x:Name="WarningText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource Warn}" />
         </Border>
@@ -509,13 +543,6 @@
       </DockPanel>
       <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="16,4,16,16">
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <TextBlock Text="Сервер" Style="{StaticResource H2}" />
-              <ComboBox x:Name="NodeBox" SelectionChanged="NodeChanged" AutomationProperties.Name="Сервер" />
-              <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="«Автоматически» сам выбирает быстрый работающий сервер. Если какой-то сервер у вас работает лучше, выберите его — при сбое клиент временно перейдёт на запасной." />
-            </StackPanel>
-          </Border>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <TextBlock Text="Подписка" Style="{StaticResource H2}" />
