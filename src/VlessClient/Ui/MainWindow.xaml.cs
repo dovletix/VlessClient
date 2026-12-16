@@ -10,7 +10,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using VlessClient.Core;
 
@@ -48,17 +50,20 @@ namespace VlessClient.Ui
         private readonly DispatcherTimer statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         private readonly DispatcherTimer trafficTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         private readonly DispatcherTimer proxyTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        private readonly DispatcherTimer toastTimer = new DispatcherTimer();
         private readonly TrafficMonitor traffic = new TrafficMonitor();
         private readonly Dictionary<string, ProcRow> allRows = new Dictionary<string, ProcRow>(StringComparer.OrdinalIgnoreCase);
         private readonly ObservableCollection<ProcRow> visibleRows = new ObservableCollection<ProcRow>();
         private TrafficSnapshot lastSnap;
         private string sortKey = "speed";
-        private int sortDir = -1;
+        private int sortDir = -1, toastSeq;
         private Dictionary<string, object> status;
         private Dictionary<string, object> settings;
         private bool polling, sampling, suppress, reallyExit, serviceDown;
         private FrameworkElement current;
         private string lastNodesKey = "";
+        private Action toastAction;
+        private TaskCompletionSource<string> dialogTcs;
 
         public event Action<string, bool, string> StatusChanged;
         public event Action<string, string> Notify;
@@ -76,6 +81,7 @@ namespace VlessClient.Ui
             statusTimer.Tick += async (s, e) => await PollStatus();
             trafficTimer.Tick += async (s, e) => await SampleTraffic();
             proxyTimer.Tick += (s, e) => CheckLeftoverProxy();
+            toastTimer.Tick += (s, e) => { toastTimer.Stop(); HideToast(); };
             current = HomePage;
             TrayBox.IsChecked = UiApp.TrayAtLogon;
         }
@@ -172,6 +178,7 @@ namespace VlessClient.Ui
         {
             foreach (var p in new FrameworkElement[] { SetupPage, HomePage, SettingsPage, AdvancedPage }) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
             current = page;
+            UpdateToastPosition();
             if (page == AdvancedPage && AdvancedTabs.SelectedIndex == 0) { trafficTimer.Start(); _ = SampleTraffic(); }
             else trafficTimer.Stop();
             if (page == AdvancedPage)
@@ -186,6 +193,115 @@ namespace VlessClient.Ui
             }
         }
 
+        private enum ToastKind { Ok, Info, Warn, Bad }
+        private enum DialogBtnKind { Secondary, Primary, Danger }
+
+        private void UpdateToastPosition()
+        {
+            ToastBar.Margin = new Thickness(20, 0, 20, current == HomePage || current == AdvancedPage ? 74 : 22);
+        }
+
+        private void ShowToast(string text, ToastKind kind = ToastKind.Info, string actionLabel = null, Action onAction = null)
+        {
+            toastSeq++;
+            toastTimer.Stop();
+            string soft, strong, glyph;
+            switch (kind)
+            {
+                case ToastKind.Ok: soft = "OkSoft"; strong = "Ok"; glyph = "✓"; break;
+                case ToastKind.Warn: soft = "WarnSoft"; strong = "Warn"; glyph = "!"; break;
+                case ToastKind.Bad: soft = "BadSoft"; strong = "Bad"; glyph = "!"; break;
+                default: soft = "AccentSoft"; strong = "Accent"; glyph = "i"; break;
+            }
+            ToastBadge.SetResourceReference(Border.BackgroundProperty, soft);
+            ToastGlyph.SetResourceReference(TextBlock.ForegroundProperty, strong);
+            ToastGlyph.Text = glyph;
+            ToastText.Text = text ?? "";
+            toastAction = onAction;
+            if (!string.IsNullOrEmpty(actionLabel) && onAction != null)
+            {
+                ToastActionBtn.Content = actionLabel;
+                ToastActionBtn.Visibility = Visibility.Visible;
+            }
+            else ToastActionBtn.Visibility = Visibility.Collapsed;
+
+            UpdateToastPosition();
+            ToastBar.Visibility = Visibility.Visible;
+            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            ToastBar.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+            ToastSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+            toastTimer.Interval = TimeSpan.FromSeconds(onAction != null || kind == ToastKind.Bad ? 6 : 4);
+            toastTimer.Start();
+        }
+
+        private void HideToast()
+        {
+            if (ToastBar.Visibility != Visibility.Visible) return;
+            var seq = ++toastSeq;
+            toastTimer.Stop();
+            var anim = new DoubleAnimation(0, TimeSpan.FromMilliseconds(160));
+            anim.Completed += (s, e) => { if (seq == toastSeq) ToastBar.Visibility = Visibility.Collapsed; };
+            ToastBar.BeginAnimation(OpacityProperty, anim);
+        }
+
+        private void ToastCloseClick(object sender, RoutedEventArgs e) => HideToast();
+
+        private void ToastActionClick(object sender, RoutedEventArgs e)
+        {
+            var act = toastAction;
+            HideToast();
+            try { act?.Invoke(); } catch { }
+        }
+
+        private Task<string> ShowDialogAsync(string title, string message, params (string id, string label, DialogBtnKind kind)[] buttons)
+        {
+            dialogTcs?.TrySetResult(null);
+            var tcs = new TaskCompletionSource<string>();
+            dialogTcs = tcs;
+            DialogTitle.Text = title ?? "";
+            DialogMessage.Text = message ?? "";
+            DialogMessage.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
+            DialogButtons.Children.Clear();
+            Button focusTarget = null;
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                var (id, label, kind) = buttons[i];
+                var b = new Button
+                {
+                    Content = label,
+                    Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0),
+                    Padding = new Thickness(16, 8, 16, 8),
+                };
+                var styleKey = kind == DialogBtnKind.Primary ? "Primary" : kind == DialogBtnKind.Danger ? "DangerBtn" : "Btn";
+                b.SetResourceReference(StyleProperty, styleKey);
+                b.Click += (s, e) => CloseDialog(id);
+                DialogButtons.Children.Add(b);
+                if (kind != DialogBtnKind.Secondary || focusTarget == null) focusTarget = b;
+            }
+            DialogOverlay.Visibility = Visibility.Visible;
+            focusTarget?.Focus();
+            return tcs.Task;
+        }
+
+        private void CloseDialog(string result)
+        {
+            DialogOverlay.Visibility = Visibility.Collapsed;
+            DialogButtons.Children.Clear();
+            var tcs = dialogTcs;
+            dialogTcs = null;
+            tcs?.TrySetResult(result);
+        }
+
+        private void DialogBackdropClick(object sender, MouseButtonEventArgs e) => CloseDialog(null);
+        private void DialogCardMouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+        private void WindowPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape) return;
+            if (DialogOverlay.Visibility == Visibility.Visible) { CloseDialog(null); e.Handled = true; }
+            else if (current == SetupPage && SetupCancel.Visibility == Visibility.Visible) { BackClick(null, null); e.Handled = true; }
+        }
+
         private void SetBusy(string text)
         {
             Busy.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
@@ -198,12 +314,12 @@ namespace VlessClient.Ui
             {
                 var r = await client.SendAsync(req, timeoutMs);
                 if (!r.Bool("ok") && showErrors && r.Str("error").Length > 0)
-                    MessageBox.Show(this, r.Str("error"), "VlessClient", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowToast(r.Str("error"), ToastKind.Bad);
                 return r;
             }
             catch (Exception e)
             {
-                if (showErrors) MessageBox.Show(this, e.Message, "VlessClient", MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (showErrors) ShowToast(e.Message, ToastKind.Bad);
                 return new Dictionary<string, object> { ["ok"] = false, ["error"] = e.Message };
             }
         }
@@ -411,7 +527,9 @@ namespace VlessClient.Ui
                 string host = ""; try { host = new Uri(sub.Str("url")).Host; } catch { }
                 var subTime = status?.Str("subscription_time") ?? "";
                 var count = status?.Objects("nodes").Count(n => n.Int("group") == 0) ?? 0;
+                var backupCount = status?.Objects("backups").Count ?? 0;
                 RenderBackups();
+                RefreshSubButton.Visibility = sub.Bool("inline") && backupCount == 0 ? Visibility.Collapsed : Visibility.Visible;
                 SubInfo.Text = sub.Bool("inline")
                     ? "Серверы вставлены вручную: " + count + "\nЧтобы обновить их, нажмите «Изменить ссылку»."
                     : "Сервер подписки: " + host + "\nСерверов в подписке: " + count +
@@ -502,15 +620,30 @@ namespace VlessClient.Ui
 
         private async void RefreshSubClick(object sender, RoutedEventArgs e)
         {
-            SetBusy("Обновляю список серверов…");
+            if (!RefreshSubButton.IsEnabled) return;
+            RefreshSubButton.IsEnabled = false;
+            RefreshSubButton.Content = "Обновляю…";
             try
             {
-                var r = await Send(ServiceClient.Cmd("refresh_subscription"), 60000);
+                var r = await Send(ServiceClient.Cmd("refresh_subscription"), 60000, false);
                 await PollStatus();
                 await LoadSettings();
-                if (r.Bool("ok")) MessageBox.Show(this, "Список серверов обновлён.", "VlessClient", MessageBoxButton.OK, MessageBoxImage.Information);
+                if (r.Bool("ok"))
+                {
+                    var total = status?.Objects("nodes").Count ?? 0;
+                    ShowToast(total > 0 ? $"Список серверов обновлён ({total})" : "Список серверов обновлён", ToastKind.Ok);
+                }
+                else
+                {
+                    var err = r.Str("error");
+                    ShowToast(err.Length > 0 ? err : "Не удалось обновить список серверов.", ToastKind.Bad);
+                }
             }
-            finally { SetBusy(null); }
+            finally
+            {
+                RefreshSubButton.Content = "Обновить список серверов";
+                RefreshSubButton.IsEnabled = true;
+            }
         }
 
         private sealed class BackupVm
@@ -541,33 +674,56 @@ namespace VlessClient.Ui
             }).ToList();
         }
 
+        private void BackupInputKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            BackupAddClick(sender, null);
+        }
+
         private async void BackupAddClick(object sender, RoutedEventArgs e)
         {
+            if (!BackupAddButton.IsEnabled) return;
             var url = BackupInput.Text.Trim();
             if (url.Length == 0) return;
-            SetBusy("Проверяю ссылку…");
+            BackupAddButton.IsEnabled = false;
+            BackupInput.IsEnabled = false;
+            BackupAddButton.Content = "Проверяю…";
             try
             {
-                var r = await Send(new JObj().Set("cmd", "add_backup").Set("url", url), 60000);
+                var r = await Send(new JObj().Set("cmd", "add_backup").Set("url", url), 60000, false);
                 if (r.Bool("ok"))
                 {
                     BackupInput.Text = "";
-                    MessageBox.Show(this, r.Str("message"), "VlessClient", MessageBoxButton.OK, MessageBoxImage.Information);
+                    ShowToast(r.Str("message"), ToastKind.Ok);
                 }
+                else if (r.Str("error").Length > 0)
+                    ShowToast(r.Str("error"), ToastKind.Bad);
                 await PollStatus();
                 await LoadSettings();
             }
-            finally { SetBusy(null); }
+            finally
+            {
+                BackupAddButton.Content = "Добавить";
+                BackupAddButton.IsEnabled = true;
+                BackupInput.IsEnabled = true;
+            }
         }
 
         private async void BackupRemoveClick(object sender, RoutedEventArgs e)
         {
             if (!(((Button)sender).Tag is string url)) return;
             string host = url; try { host = new Uri(url).Host; } catch { }
-            if (MessageBox.Show(this, "Убрать запасную подписку " + host + "?", "VlessClient", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            var res = await ShowDialogAsync(
+                "Убрать запасную подписку?",
+                "Подписка «" + host + "» будет удалена из списка.",
+                (null, "Отмена", DialogBtnKind.Secondary),
+                ("remove", "Убрать", DialogBtnKind.Danger));
+            if (res != "remove") return;
             await Send(new JObj().Set("cmd", "remove_backup").Set("url", url));
             await PollStatus();
             await LoadSettings();
+            ShowToast("Запасная подписка «" + host + "» убрана", ToastKind.Info);
         }
 
         private void ChangeSubClick(object sender, RoutedEventArgs e)
@@ -622,7 +778,12 @@ namespace VlessClient.Ui
 
         private async void InstallUpdateClick(object sender, RoutedEventArgs e)
         {
-            if (MessageBox.Show(this, "Установить новую версию? VPN отключится примерно на полминуты.", "VlessClient", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            var res = await ShowDialogAsync(
+                "Установить новую версию?",
+                "VPN отключится примерно на полминуты, пока устанавливается обновление.",
+                (null, "Отмена", DialogBtnKind.Secondary),
+                ("install", "Обновить", DialogBtnKind.Primary));
+            if (res != "install") return;
             SetBusy("Скачиваю и устанавливаю обновление…");
             try
             {
@@ -652,17 +813,24 @@ namespace VlessClient.Ui
 
         private async void ReportClick(object sender, RoutedEventArgs e)
         {
-            SetBusy("Собираю отчёт…");
+            if (!ReportButton.IsEnabled) return;
+            ReportButton.IsEnabled = false;
+            ReportButton.Content = "Собираю отчёт…";
             try
             {
                 var r = await Send(ServiceClient.Cmd("report"), 60000);
                 if (!r.Bool("ok")) return;
                 var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "VlessClient-отчёт-" + DateTime.Now.ToString("yyyy-MM-dd-HHmm") + ".txt");
                 File.WriteAllText(file, r.Str("text"), Paths.Utf8);
-                MessageBox.Show(this, "Отчёт сохранён на Рабочий стол:\n" + Path.GetFileName(file) + "\n\nОтправьте этот файл тому, кто помогает вам с VPN.", "VlessClient", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowToast("Отчёт сохранён на Рабочий стол: " + Path.GetFileName(file), ToastKind.Ok, "Показать файл",
+                    () => Process.Start("explorer.exe", "/select,\"" + file + "\""));
             }
-            catch (Exception ex) { MessageBox.Show(this, "Не удалось сохранить отчёт: " + ex.Message, "VlessClient"); }
-            finally { SetBusy(null); }
+            catch (Exception ex) { ShowToast("Не удалось сохранить отчёт: " + ex.Message, ToastKind.Bad); }
+            finally
+            {
+                ReportButton.Content = "Сохранить отчёт на Рабочий стол";
+                ReportButton.IsEnabled = true;
+            }
         }
 
         // ------------------------------------------------------------------ advanced: programs
@@ -832,9 +1000,13 @@ namespace VlessClient.Ui
             var v = AddExeInput.Text.Trim();
             if (v.Length == 0) return;
             if (!v.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) v += ".exe";
-            if (v.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { MessageBox.Show(this, "Нужно имя файла вида program.exe", "VlessClient"); return; }
+            if (v.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { ShowToast("Нужно имя файла вида program.exe", ToastKind.Warn); return; }
             var r = await Send(new JObj().Set("cmd", "set_app").Set("name", Path.GetFileNameWithoutExtension(v)).Set("processes", new List<string> { v }).Set("vpn", (string)((Button)sender).Tag == "vpn"));
-            if (r.Bool("ok")) AddExeInput.Text = "";
+            if (r.Bool("ok"))
+            {
+                AddExeInput.Text = "";
+                ShowToast("Правило для «" + v + "» добавлено", ToastKind.Ok);
+            }
             await LoadSettings();
         }
 
@@ -889,16 +1061,31 @@ namespace VlessClient.Ui
             var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Программы (*.exe)|*.exe", Title = "Выберите программу" };
             if (dlg.ShowDialog(this) != true) return;
             var exe = Path.GetFileName(dlg.FileName);
-            var vpn = MessageBox.Show(this, "Пускать «" + exe + "» через VPN?\n\nДа — через VPN, Нет — напрямую.", "VlessClient", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
-            await Send(new JObj().Set("cmd", "set_app").Set("name", Path.GetFileNameWithoutExtension(exe)).Set("processes", new List<string> { exe }).Set("vpn", vpn));
+            var choice = await ShowDialogAsync(
+                "Маршрут для «" + exe + "»",
+                "Выберите, как эта программа должна выходить в сеть:",
+                (null, "Отмена", DialogBtnKind.Secondary),
+                ("direct", "Напрямую", DialogBtnKind.Secondary),
+                ("vpn", "Через VPN", DialogBtnKind.Primary));
+            if (choice == null) return;
+            var vpn = choice == "vpn";
+            var r = await Send(new JObj().Set("cmd", "set_app").Set("name", Path.GetFileNameWithoutExtension(exe)).Set("processes", new List<string> { exe }).Set("vpn", vpn));
+            if (r.Bool("ok")) ShowToast("«" + exe + "» → " + (vpn ? "через VPN" : "напрямую"), ToastKind.Ok);
             await LoadSettings();
         }
 
         // ------------------------------------------------------------------ advanced: sites, servers, mode
 
+        private void DomainInputKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            DomainAddClick(sender, null);
+        }
+
         private async void DomainAddClick(object sender, RoutedEventArgs e)
         {
-            var list = (string)((Button)sender).Tag;
+            var list = (string)((FrameworkElement)sender).Tag;
             var box = list == "direct" ? DirectInput : ProxyInput;
             var value = box.Text.Trim();
             if (value.Length == 0) return;
@@ -942,10 +1129,18 @@ namespace VlessClient.Ui
             finally { TestNodesButton.IsEnabled = true; }
         }
 
+        private void AutoExcludeKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            AutoExcludeClick(sender, null);
+        }
+
         private async void AutoExcludeClick(object sender, RoutedEventArgs e)
         {
-            await Send(new JObj().Set("cmd", "set_option").Set("key", "auto_exclude").Set("value", AutoExcludeInput.Text.Trim()));
+            var r = await Send(new JObj().Set("cmd", "set_option").Set("key", "auto_exclude").Set("value", AutoExcludeInput.Text.Trim()));
             await LoadSettings();
+            if (r.Bool("ok")) ShowToast("Исключения сохранены", ToastKind.Ok);
         }
 
         private async void DefaultClick(object sender, RoutedEventArgs e)

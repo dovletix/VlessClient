@@ -4,7 +4,7 @@
         Title="VlessClient" Width="520" Height="680" MinWidth="460" MinHeight="560"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource Bg}"
         FontFamily="Segoe UI" FontSize="15" Foreground="{DynamicResource Text}" UseLayoutRounding="True"
-        TextOptions.TextFormattingMode="Display">
+        TextOptions.TextFormattingMode="Display" PreviewKeyDown="WindowPreviewKeyDown">
   <!-- Colours come from Theme.cs (DynamicResource), the look follows the web UI of the PowerShell edition. -->
   <Window.Resources>
     <Style x:Key="Card" TargetType="Border">
@@ -68,6 +68,51 @@
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.88" /></Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.88" /></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.5" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="DangerBtn" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource BadSoft}" />
+      <Setter Property="Foreground" Value="{DynamicResource Bad}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Bad}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="16,8" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86" /></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86" /></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.5" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="BannerBtn" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="Padding" Value="14,6" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="14" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85" /></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85" /></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -524,7 +569,7 @@
         <Border x:Name="WarningBox" Background="{DynamicResource WarnSoft}" CornerRadius="10" Padding="14,10" Margin="0,18,0,0" MaxWidth="440" Visibility="Collapsed">
           <TextBlock x:Name="WarningText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource Warn}" />
         </Border>
-        <Button x:Name="UpdateBanner" Style="{StaticResource Link}" HorizontalAlignment="Center" Margin="0,14,0,0" Visibility="Collapsed" Click="OpenSettingsClick" />
+        <Button x:Name="UpdateBanner" Style="{StaticResource BannerBtn}" HorizontalAlignment="Center" Margin="0,14,0,0" Visibility="Collapsed" Click="OpenSettingsClick" />
       </StackPanel>
       <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,12">
         <UniformGrid Columns="2">
@@ -548,7 +593,7 @@
               <TextBlock Text="Подписка" Style="{StaticResource H2}" />
               <TextBlock x:Name="SubInfo" Style="{StaticResource Hint}" FontSize="14" />
               <WrapPanel Margin="0,10,0,0">
-                <Button Content="Обновить список серверов" Style="{StaticResource Btn}" Margin="0,0,8,6" Click="RefreshSubClick" />
+                <Button x:Name="RefreshSubButton" Content="Обновить список серверов" Style="{StaticResource Btn}" Margin="0,0,8,6" Click="RefreshSubClick" />
                 <Button Content="Изменить ссылку" Style="{StaticResource Btn}" Margin="0,0,8,6" Click="ChangeSubClick" />
               </WrapPanel>
               <TextBlock Text="Запасные подписки" FontWeight="SemiBold" Margin="0,14,0,4" />
@@ -568,9 +613,9 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <DockPanel Margin="0,2,0,0">
-                <Button DockPanel.Dock="Right" Content="Добавить" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="BackupAddClick" />
+                <Button x:Name="BackupAddButton" DockPanel.Dock="Right" Content="Добавить" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="BackupAddClick" />
                 <Grid>
-                  <TextBox x:Name="BackupInput" TextChanged="PlaceholderChanged" AutomationProperties.Name="Ссылка на запасную подписку" />
+                  <TextBox x:Name="BackupInput" TextChanged="PlaceholderChanged" PreviewKeyDown="BackupInputKeyDown" AutomationProperties.Name="Ссылка на запасную подписку" />
                   <TextBlock x:Name="BackupHint" Text="https://… ссылка на запасную подписку" Foreground="{DynamicResource Muted}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                 </Grid>
               </DockPanel>
@@ -613,7 +658,7 @@
             <StackPanel>
               <TextBlock Text="Помощь" Style="{StaticResource H2}" />
               <TextBlock Style="{StaticResource Hint}" Text="Если что-то не работает, сохраните отчёт и отправьте его тому, кто помогает вам с VPN. Ссылка на подписку в отчёт не попадает." />
-              <Button Content="Сохранить отчёт на Рабочий стол" Style="{StaticResource Btn}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="ReportClick" />
+              <Button x:Name="ReportButton" Content="Сохранить отчёт на Рабочий стол" Style="{StaticResource Btn}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="ReportClick" />
             </StackPanel>
           </Border>
         </StackPanel>
@@ -891,7 +936,7 @@
                     <DockPanel>
                       <Button DockPanel.Dock="Right" Content="Добавить" Style="{StaticResource Btn}" Margin="8,0,0,0" Tag="direct" Click="DomainAddClick" />
                       <Grid>
-                        <TextBox x:Name="DirectInput" TextChanged="PlaceholderChanged" AutomationProperties.Name="Сайт для прямого доступа" />
+                        <TextBox x:Name="DirectInput" TextChanged="PlaceholderChanged" Tag="direct" PreviewKeyDown="DomainInputKeyDown" AutomationProperties.Name="Сайт для прямого доступа" />
                         <TextBlock x:Name="DirectHint" Text="example.com или 1.2.3.0/24" Foreground="{DynamicResource Muted}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                       </Grid>
                     </DockPanel>
@@ -907,7 +952,7 @@
                     <DockPanel>
                       <Button DockPanel.Dock="Right" Content="Добавить" Style="{StaticResource Btn}" Margin="8,0,0,0" Tag="proxy" Click="DomainAddClick" />
                       <Grid>
-                        <TextBox x:Name="ProxyInput" TextChanged="PlaceholderChanged" AutomationProperties.Name="Сайт через VPN" />
+                        <TextBox x:Name="ProxyInput" TextChanged="PlaceholderChanged" Tag="proxy" PreviewKeyDown="DomainInputKeyDown" AutomationProperties.Name="Сайт через VPN" />
                         <TextBlock x:Name="ProxyHint" Text="example.ru или 1.2.3.0/24" Foreground="{DynamicResource Muted}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                       </Grid>
                     </DockPanel>
@@ -937,7 +982,7 @@
             <DockPanel Grid.Row="2" Margin="0,10,0,0">
               <TextBlock Text="Не использовать в «Автоматически» (часть имени или regex):" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,8,0" />
               <Button Content="Сохранить" Style="{StaticResource Btn}" DockPanel.Dock="Right" Margin="8,0,0,0" Click="AutoExcludeClick" />
-              <TextBox x:Name="AutoExcludeInput" />
+              <TextBox x:Name="AutoExcludeInput" PreviewKeyDown="AutoExcludeKeyDown" />
             </DockPanel>
           </Grid>
         </TabItem>
@@ -953,6 +998,38 @@
           </Border>
         </TabItem>
       </TabControl>
+    </Grid>
+
+    <!-- floating toast notification -->
+    <Border x:Name="ToastBar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,22" MaxWidth="460"
+            Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="11"
+            Padding="12,9" Visibility="Collapsed" Opacity="0">
+      <Border.RenderTransform>
+        <TranslateTransform x:Name="ToastSlide" Y="12" />
+      </Border.RenderTransform>
+      <DockPanel>
+        <Border x:Name="ToastBadge" DockPanel.Dock="Left" Width="22" Height="22" CornerRadius="11" Margin="0,0,10,0" VerticalAlignment="Center">
+          <TextBlock x:Name="ToastGlyph" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <Button x:Name="ToastCloseBtn" DockPanel.Dock="Right" Content="✕" Style="{StaticResource Ghost}" Margin="8,0,0,0" VerticalAlignment="Center"
+                Click="ToastCloseClick" ToolTip="Закрыть" />
+        <Button x:Name="ToastActionBtn" DockPanel.Dock="Right" Style="{StaticResource Link}" Margin="10,0,0,0" VerticalAlignment="Center"
+                Visibility="Collapsed" Click="ToastActionClick" />
+        <TextBlock x:Name="ToastText" TextWrapping="Wrap" FontSize="13.5" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+
+    <!-- themed modal dialog (replaces Win32 MessageBox) -->
+    <Grid x:Name="DialogOverlay" Background="{DynamicResource Overlay}" Visibility="Collapsed" MouseLeftButtonDown="DialogBackdropClick">
+      <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14"
+              Padding="22,20" Width="400" MaxWidth="440" HorizontalAlignment="Center" VerticalAlignment="Center"
+              MouseLeftButtonDown="DialogCardMouseDown">
+        <StackPanel>
+          <TextBlock x:Name="DialogTitle" Style="{StaticResource H2}" FontSize="17" Margin="0,0,0,8" TextWrapping="Wrap" />
+          <TextBlock x:Name="DialogMessage" Style="{StaticResource Hint}" FontSize="14" TextWrapping="Wrap" />
+          <StackPanel x:Name="DialogButtons" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0" />
+        </StackPanel>
+      </Border>
     </Grid>
 
     <!-- busy overlay -->
